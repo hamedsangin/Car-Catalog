@@ -1,9 +1,11 @@
 /* ==========================================================================
-   Safari/Chrome-Safe Real MP3 Persian Audio Guide Engine
-   1. Primary: Real pre-generated neural Persian MP3 files (audio/<clipId>.mp3)
-      Triggered synchronously inside user click gesture -> 100% Safari & iOS safe!
-   2. Fallback: Native browser speechSynthesis fa-IR voice (if installed)
-   3. Graceful fallback: Synchronized highlighted Persian text reader
+   100% Safari macOS / iOS / Chrome / Android Safe Real Persian MP3 Audio Engine
+   - Uses a REAL visible DOM <audio id="nativeAudioPlayer" controls playsinline>
+     embedded directly in #audioDock so:
+     1) Programmatic .play() fires synchronously inside click gesture (Safari safe!)
+     2) Even if Safari per-site autoplay blocks programmatic play, the native
+        Safari play/volume bar is immediately visible & playable with 1 tap!
+     3) Avoids InvalidStateError by never setting currentTime on unloaded audio!
    ========================================================================== */
 
 class PersianAudioGuide {
@@ -20,14 +22,10 @@ class PersianAudioGuide {
     this.mode = "mp3"; // 'mp3' | 'native' | 'visual'
     this.runId = 0;
     this.fallbackTimer = null;
+    this.cacheVer = "4";
 
-    // Single persistent HTML5 Audio element for maximum Safari / iOS reliability
-    this.audioEl = new Audio();
-    this.audioEl.preload = "auto";
-    this.audioEl.setAttribute("playsinline", "true");
-
-    this.initVoices();
     this.bindUI();
+    this.initVoices();
     this.bindAudioEvents();
     this.bindSelectionPopover();
   }
@@ -57,6 +55,12 @@ class PersianAudioGuide {
     this.replayBtn = document.getElementById("audioReplayBtn");
     this.closeBtn = document.getElementById("audioCloseBtn");
     this.statusEl = document.getElementById("audioEngineStatus");
+    this.audioEl = document.getElementById("nativeAudioPlayer");
+    if (!this.audioEl) {
+      this.audioEl = document.createElement("audio");
+      this.audioEl.controls = true;
+      this.audioEl.setAttribute("playsinline", "true");
+    }
 
     if (this.playPauseBtn) {
       this.playPauseBtn.addEventListener("click", () => this.togglePause());
@@ -78,7 +82,7 @@ class PersianAudioGuide {
 
   bindAudioEvents() {
     this.audioEl.addEventListener("timeupdate", () => {
-      if (this.mode !== "mp3" || !this.isPlaying) return;
+      if (this.mode !== "mp3") return;
       const dur = this.audioEl.duration;
       if (dur && isFinite(dur) && dur > 0) {
         const ratio = Math.min(1, Math.max(0, this.audioEl.currentTime / dur));
@@ -93,8 +97,18 @@ class PersianAudioGuide {
 
     this.audioEl.addEventListener("playing", () => {
       if (this.mode !== "mp3") return;
-      this.setStatus("در حال پخش صدای فارسی (کیفیت استودیویی)");
+      this.isPlaying = true;
+      this.isPaused = false;
+      this.setStatus("در حال پخش صدای فارسی (استودیویی)");
       this.updatePlayUI();
+    });
+
+    this.audioEl.addEventListener("pause", () => {
+      if (this.mode !== "mp3" || !this.isPlaying) return;
+      if (!this.audioEl.ended) {
+        this.isPaused = true;
+        this.updatePlayUI();
+      }
     });
 
     this.audioEl.addEventListener("ended", () => {
@@ -104,7 +118,6 @@ class PersianAudioGuide {
 
     this.audioEl.addEventListener("error", () => {
       if (this.mode !== "mp3" || !this.isPlaying) return;
-      // Seamless fallback if MP3 isn't built locally (e.g., offline preview)
       const myRun = this.runId;
       this.fallbackFromMp3(myRun);
     });
@@ -114,11 +127,10 @@ class PersianAudioGuide {
     const pop = document.getElementById("selectionPopover");
     if (!pop) return;
     let selectedText = "";
-    let contextClipId = null;
+    let contextClip = null;
 
-    const findBestClipForSelection = (text, anchorNode) => {
+    const findBestClip = (text, anchorNode) => {
       const D = window.MG_DATA;
-      // 1. Check if selection matches a Q&A topic cleanly
       if (D && D.qaKnowledge) {
         const q = text.toLowerCase();
         let best = null;
@@ -135,7 +147,6 @@ class PersianAudioGuide {
         });
         if (best && bestScore >= 3) return best;
       }
-      // 2. Otherwise check closest section with data-default-clip
       let el = anchorNode && anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
       while (el && el !== document.body) {
         if (el.dataset && el.dataset.defaultClip) {
@@ -151,7 +162,7 @@ class PersianAudioGuide {
       const text = sel ? sel.toString().trim() : "";
       if (text.length >= 6 && text.length <= 700) {
         selectedText = text;
-        contextClipId = findBestClipForSelection(text, sel.anchorNode);
+        contextClip = findBestClip(text, sel.anchorNode);
         const range = sel.getRangeAt(0);
         const rect = range.getBoundingClientRect();
         if (rect.width > 0 || rect.height > 0) {
@@ -180,12 +191,10 @@ class PersianAudioGuide {
     pop.addEventListener("click", () => {
       pop.classList.remove("show");
       if (!selectedText) return;
-      // If local browser has native Persian TTS, read exact highlighted words;
-      // otherwise play the matched studio Persian MP3 explanation so Safari ALWAYS has sound!
       if (this.persianVoice) {
         this.speak("توضیح صوتی بخش انتخاب‌شده", selectedText, null);
-      } else if (contextClipId) {
-        this.speak(contextClipId.title, contextClipId.text, contextClipId.clipId);
+      } else if (contextClip) {
+        this.speak(contextClip.title, contextClip.text, contextClip.clipId);
       }
     });
   }
@@ -226,28 +235,39 @@ class PersianAudioGuide {
     this.renderScript();
     this.updatePlayUI();
 
-    // TIER 1: Real studio neural Persian MP3 — triggered synchronously for Safari/iOS compatibility!
     if (clipId) {
       this.mode = "mp3";
+      this.audioEl.style.display = "block";
       this.setStatus("در حال بارگذاری صدای فارسی...");
-      this.audioEl.src = `audio/${clipId}.mp3`;
+      const mp3Url = `audio/${clipId}.mp3?v=${this.cacheVer}`;
+      this.audioEl.src = mp3Url;
+      this.audioEl.load();
       this.audioEl.playbackRate = this.rate;
+
       const playPromise = this.audioEl.play();
       if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => {
+        playPromise.catch((err) => {
           if (myRun !== this.runId) return;
-          this.fallbackFromMp3(myRun);
+          // If Safari blocked autoplay policy, keep the visible native <audio controls> ready!
+          if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
+            this.isPaused = true;
+            this.setStatus("برای پخش در سافاری، دکمه ▶ زیر را لمس کنید");
+            this.updatePlayUI();
+          } else {
+            this.fallbackFromMp3(myRun);
+          }
         });
       }
       return;
     }
 
-    // TIER 2 / 3 when no clipId
+    this.audioEl.style.display = "none";
     this.fallbackFromMp3(myRun);
   }
 
   fallbackFromMp3(myRun) {
     if (myRun !== this.runId || !this.isPlaying) return;
+    this.audioEl.style.display = "none";
     if (!this.persianVoice && "speechSynthesis" in window) {
       const voices = window.speechSynthesis.getVoices() || [];
       this.persianVoice =
@@ -315,14 +335,20 @@ class PersianAudioGuide {
       this.speak(this.currentTitle, this.currentText, this.currentClipId);
       return;
     }
-    this.isPaused = !this.isPaused;
     if (this.mode === "mp3") {
-      if (this.isPaused) this.audioEl.pause();
-      else this.audioEl.play().catch(() => {});
+      if (this.audioEl.paused) {
+        this.isPaused = false;
+        this.audioEl.play().catch(() => {});
+      } else {
+        this.isPaused = true;
+        this.audioEl.pause();
+      }
     } else if (this.mode === "native" && "speechSynthesis" in window) {
+      this.isPaused = !this.isPaused;
       if (this.isPaused) window.speechSynthesis.pause();
       else window.speechSynthesis.resume();
     } else if (this.mode === "visual") {
+      this.isPaused = !this.isPaused;
       if (this.isPaused) clearTimeout(this.fallbackTimer);
       else this.playNextVisual(this.runId);
     }
@@ -356,7 +382,9 @@ class PersianAudioGuide {
     }
     try {
       this.audioEl.pause();
-      this.audioEl.currentTime = 0;
+      if (this.audioEl.readyState > 0) {
+        this.audioEl.currentTime = 0;
+      }
     } catch (_) {}
     this.updatePlayUI();
     if (hideDock && this.dock) {
@@ -399,7 +427,7 @@ class PersianAudioGuide {
     }
     if (this.playPauseBtn) {
       if (!this.isPlaying) this.playPauseBtn.textContent = "پخش مجدد";
-      else this.playPauseBtn.textContent = this.isPaused ? "ادامه" : "توقف موقت";
+      else this.playPauseBtn.textContent = this.isPaused ? "پخش ▶" : "توقف موقت";
     }
   }
 }
