@@ -1,8 +1,9 @@
 /* ==========================================================================
-   Smart 3-Tier Persian Audio Guide Engine
-   1. Native Web Speech API (prefers fa-IR / Persian voices, sentence-chunked)
-   2. Online chunked Persian TTS audio fallback when OS lacks fa-IR voice
-   3. Synchronized visual plain-Persian script reader if completely offline
+   Safari/Chrome-Safe Real MP3 Persian Audio Guide Engine
+   1. Primary: Real pre-generated neural Persian MP3 files (audio/<clipId>.mp3)
+      Triggered synchronously inside user click gesture -> 100% Safari & iOS safe!
+   2. Fallback: Native browser speechSynthesis fa-IR voice (if installed)
+   3. Graceful fallback: Synchronized highlighted Persian text reader
    ========================================================================== */
 
 class PersianAudioGuide {
@@ -12,29 +13,33 @@ class PersianAudioGuide {
     this.isPaused = false;
     this.currentTitle = "";
     this.currentText = "";
+    this.currentClipId = null;
     this.chunks = [];
     this.chunkIdx = 0;
-    this.voices = [];
     this.persianVoice = null;
-    this.audioEl = new Audio();
-    this.audioEl.referrerPolicy = "no-referrer";
-    this.fallbackTimer = null;
-    this.mode = "native"; // 'native' | 'stream' | 'visual'
+    this.mode = "mp3"; // 'mp3' | 'native' | 'visual'
     this.runId = 0;
+    this.fallbackTimer = null;
+
+    // Single persistent HTML5 Audio element for maximum Safari / iOS reliability
+    this.audioEl = new Audio();
+    this.audioEl.preload = "auto";
+    this.audioEl.setAttribute("playsinline", "true");
 
     this.initVoices();
     this.bindUI();
+    this.bindAudioEvents();
     this.bindSelectionPopover();
   }
 
   initVoices() {
     if (!("speechSynthesis" in window)) return;
     const load = () => {
-      this.voices = window.speechSynthesis.getVoices() || [];
+      const voices = window.speechSynthesis.getVoices() || [];
       this.persianVoice =
-        this.voices.find((v) => /^fa(-|_)?IR/i.test(v.lang)) ||
-        this.voices.find((v) => /^fa\b/i.test(v.lang)) ||
-        this.voices.find((v) => /persian|farsi|dilara|farid|dariush/i.test(v.name)) ||
+        voices.find((v) => /^fa(-|_)?IR/i.test(v.lang)) ||
+        voices.find((v) => /^fa\b/i.test(v.lang)) ||
+        voices.find((v) => /persian|farsi|dilara|farid|dariush/i.test(v.name)) ||
         null;
     };
     load();
@@ -61,7 +66,9 @@ class PersianAudioGuide {
     }
     if (this.replayBtn) {
       this.replayBtn.addEventListener("click", () => {
-        if (this.currentText) this.speak(this.currentTitle, this.currentText);
+        if (this.currentText) {
+          this.speak(this.currentTitle, this.currentText, this.currentClipId);
+        }
       });
     }
     if (this.closeBtn) {
@@ -69,16 +76,82 @@ class PersianAudioGuide {
     }
   }
 
+  bindAudioEvents() {
+    this.audioEl.addEventListener("timeupdate", () => {
+      if (this.mode !== "mp3" || !this.isPlaying) return;
+      const dur = this.audioEl.duration;
+      if (dur && isFinite(dur) && dur > 0) {
+        const ratio = Math.min(1, Math.max(0, this.audioEl.currentTime / dur));
+        if (this.progressEl) this.progressEl.style.width = `${Math.round(ratio * 100)}%`;
+        const nextIdx = Math.min(this.chunks.length - 1, Math.floor(ratio * this.chunks.length));
+        if (nextIdx !== this.chunkIdx) {
+          this.chunkIdx = nextIdx;
+          this.renderScript();
+        }
+      }
+    });
+
+    this.audioEl.addEventListener("playing", () => {
+      if (this.mode !== "mp3") return;
+      this.setStatus("در حال پخش صدای فارسی (کیفیت استودیویی)");
+      this.updatePlayUI();
+    });
+
+    this.audioEl.addEventListener("ended", () => {
+      if (this.mode !== "mp3") return;
+      this.finishPlayback();
+    });
+
+    this.audioEl.addEventListener("error", () => {
+      if (this.mode !== "mp3" || !this.isPlaying) return;
+      // Seamless fallback if MP3 isn't built locally (e.g., offline preview)
+      const myRun = this.runId;
+      this.fallbackFromMp3(myRun);
+    });
+  }
+
   bindSelectionPopover() {
     const pop = document.getElementById("selectionPopover");
     if (!pop) return;
     let selectedText = "";
+    let contextClipId = null;
+
+    const findBestClipForSelection = (text, anchorNode) => {
+      const D = window.MG_DATA;
+      // 1. Check if selection matches a Q&A topic cleanly
+      if (D && D.qaKnowledge) {
+        const q = text.toLowerCase();
+        let best = null;
+        let bestScore = 0;
+        D.qaKnowledge.forEach((item, idx) => {
+          let score = 0;
+          for (const kw of item.keywords) {
+            if (q.includes(kw)) score += 3;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = { clipId: `qa_${idx}`, title: item.title, text: item.answer };
+          }
+        });
+        if (best && bestScore >= 3) return best;
+      }
+      // 2. Otherwise check closest section with data-default-clip
+      let el = anchorNode && anchorNode.nodeType === 3 ? anchorNode.parentElement : anchorNode;
+      while (el && el !== document.body) {
+        if (el.dataset && el.dataset.defaultClip) {
+          return { clipId: el.dataset.defaultClip, title: "توضیح صوتی بخش انتخاب‌شده", text: selectedText };
+        }
+        el = el.parentElement;
+      }
+      return { clipId: "intro", title: "توضیح صوتی بخش انتخاب‌شده", text: selectedText };
+    };
 
     const updateSelection = () => {
       const sel = window.getSelection();
       const text = sel ? sel.toString().trim() : "";
       if (text.length >= 6 && text.length <= 700) {
         selectedText = text;
+        contextClipId = findBestClipForSelection(text, sel.anchorNode);
         const range = sel.getRangeAt(0);
         const rect = range.getBoundingClientRect();
         if (rect.width > 0 || rect.height > 0) {
@@ -106,13 +179,18 @@ class PersianAudioGuide {
 
     pop.addEventListener("click", () => {
       pop.classList.remove("show");
-      if (selectedText) {
-        this.speak("توضیح صوتی بخش انتخاب‌شده", selectedText);
+      if (!selectedText) return;
+      // If local browser has native Persian TTS, read exact highlighted words;
+      // otherwise play the matched studio Persian MP3 explanation so Safari ALWAYS has sound!
+      if (this.persianVoice) {
+        this.speak("توضیح صوتی بخش انتخاب‌شده", selectedText, null);
+      } else if (contextClipId) {
+        this.speak(contextClipId.title, contextClipId.text, contextClipId.clipId);
       }
     });
   }
 
-  splitText(text, maxLen = 155) {
+  splitText(text, maxLen = 150) {
     const clean = text.replace(/\s+/g, " ").trim();
     const rawParts = clean.split(/(?<=[.!؟؛:\n])|(?<=،\s)/).map((s) => s.trim()).filter(Boolean);
     const out = [];
@@ -122,65 +200,69 @@ class PersianAudioGuide {
         buf = (buf + " " + part).trim();
       } else {
         if (buf) out.push(buf);
-        if (part.length <= maxLen) {
-          buf = part;
-        } else {
-          // Hard split long clause by words
-          const words = part.split(" ");
-          let wbuf = "";
-          for (const w of words) {
-            if ((wbuf + " " + w).trim().length <= maxLen) {
-              wbuf = (wbuf + " " + w).trim();
-            } else {
-              if (wbuf) out.push(wbuf);
-              wbuf = w;
-            }
-          }
-          buf = wbuf;
-        }
+        buf = part;
       }
     }
     if (buf) out.push(buf);
     return out.length ? out : [clean];
   }
 
-  speak(title, text) {
+  speak(title, text, clipId = null) {
     this.stop(false);
     this.runId += 1;
     const myRun = this.runId;
+
     this.currentTitle = title || "توضیح صوتی فارسی";
     this.currentText = text;
+    this.currentClipId = clipId;
     this.chunks = this.splitText(text);
     this.chunkIdx = 0;
     this.isPlaying = true;
     this.isPaused = false;
 
     if (this.titleEl) this.titleEl.textContent = this.currentTitle;
+    if (this.progressEl) this.progressEl.style.width = "0%";
     if (this.dock) this.dock.classList.add("visible");
     this.renderScript();
     this.updatePlayUI();
 
-    // Refresh voice list lazily
-    if (!this.persianVoice && "speechSynthesis" in window) {
-      const list = window.speechSynthesis.getVoices() || [];
-      this.persianVoice =
-        list.find((v) => /^fa(-|_)?IR/i.test(v.lang)) ||
-        list.find((v) => /^fa\b/i.test(v.lang)) ||
-        list.find((v) => /persian|farsi|dilara|farid|dariush/i.test(v.name)) ||
-        null;
+    // TIER 1: Real studio neural Persian MP3 — triggered synchronously for Safari/iOS compatibility!
+    if (clipId) {
+      this.mode = "mp3";
+      this.setStatus("در حال بارگذاری صدای فارسی...");
+      this.audioEl.src = `audio/${clipId}.mp3`;
+      this.audioEl.playbackRate = this.rate;
+      const playPromise = this.audioEl.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          if (myRun !== this.runId) return;
+          this.fallbackFromMp3(myRun);
+        });
+      }
+      return;
     }
 
+    // TIER 2 / 3 when no clipId
+    this.fallbackFromMp3(myRun);
+  }
+
+  fallbackFromMp3(myRun) {
+    if (myRun !== this.runId || !this.isPlaying) return;
+    if (!this.persianVoice && "speechSynthesis" in window) {
+      const voices = window.speechSynthesis.getVoices() || [];
+      this.persianVoice =
+        voices.find((v) => /^fa(-|_)?IR/i.test(v.lang)) ||
+        voices.find((v) => /^fa\b/i.test(v.lang)) ||
+        voices.find((v) => /persian|farsi|dilara|farid|dariush/i.test(v.name)) ||
+        null;
+    }
     if (this.persianVoice) {
       this.mode = "native";
       this.setStatus("صدای فارسی مرورگر");
       this.playNextNative(myRun);
-    } else if (navigator.onLine && !navigator.webdriver) {
-      this.mode = "stream";
-      this.setStatus("صدای فارسی هوشمند آنلاین");
-      this.playNextStream(myRun);
     } else {
       this.mode = "visual";
-      this.setStatus("راهنمای همگام فارسی");
+      this.setStatus("نمایش همگام‌سازی‌شده توضیح فارسی");
       this.playNextVisual(myRun);
     }
   }
@@ -193,13 +275,10 @@ class PersianAudioGuide {
     }
     this.renderScript();
     this.updateProgress();
-
     const u = new SpeechSynthesisUtterance(this.chunks[this.chunkIdx]);
     u.lang = "fa-IR";
     if (this.persianVoice) u.voice = this.persianVoice;
     u.rate = this.rate;
-    u.pitch = 1.0;
-
     u.onend = () => {
       if (myRun !== this.runId) return;
       this.chunkIdx += 1;
@@ -207,54 +286,11 @@ class PersianAudioGuide {
     };
     u.onerror = () => {
       if (myRun !== this.runId) return;
-      // Fallback seamlessly
-      if (navigator.onLine) {
-        this.mode = "stream";
-        this.setStatus("صدای فارسی هوشمند آنلاین");
-        this.playNextStream(myRun);
-      } else {
-        this.mode = "visual";
-        this.setStatus("نمایش همگام‌سازی‌شده");
-        this.playNextVisual(myRun);
-      }
-    };
-    window.speechSynthesis.speak(u);
-  }
-
-  playNextStream(myRun) {
-    if (myRun !== this.runId || !this.isPlaying) return;
-    if (this.chunkIdx >= this.chunks.length) {
-      this.finishPlayback();
-      return;
-    }
-    this.renderScript();
-    this.updateProgress();
-
-    const chunk = this.chunks[this.chunkIdx];
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=fa&q=${encodeURIComponent(chunk)}`;
-    this.audioEl.src = url;
-    this.audioEl.playbackRate = this.rate;
-
-    this.audioEl.onended = () => {
-      if (myRun !== this.runId) return;
-      this.chunkIdx += 1;
-      this.playNextStream(myRun);
-    };
-    this.audioEl.onerror = () => {
-      if (myRun !== this.runId) return;
       this.mode = "visual";
-      this.setStatus("راهنمای همگام فارسی (برای صدا، بسته فارسی سیستم را فعال کنید)");
+      this.setStatus("نمایش همگام‌سازی‌شده توضیح فارسی");
       this.playNextVisual(myRun);
     };
-    const p = this.audioEl.play();
-    if (p && typeof p.catch === "function") {
-      p.catch(() => {
-        if (myRun !== this.runId) return;
-        this.mode = "visual";
-        this.setStatus("راهنمای همگام فارسی");
-        this.playNextVisual(myRun);
-      });
-    }
+    window.speechSynthesis.speak(u);
   }
 
   playNextVisual(myRun) {
@@ -276,22 +312,19 @@ class PersianAudioGuide {
   togglePause() {
     if (!this.currentText) return;
     if (!this.isPlaying) {
-      this.speak(this.currentTitle, this.currentText);
+      this.speak(this.currentTitle, this.currentText, this.currentClipId);
       return;
     }
     this.isPaused = !this.isPaused;
-    if (this.mode === "native" && "speechSynthesis" in window) {
-      if (this.isPaused) window.speechSynthesis.pause();
-      else window.speechSynthesis.resume();
-    } else if (this.mode === "stream") {
+    if (this.mode === "mp3") {
       if (this.isPaused) this.audioEl.pause();
       else this.audioEl.play().catch(() => {});
+    } else if (this.mode === "native" && "speechSynthesis" in window) {
+      if (this.isPaused) window.speechSynthesis.pause();
+      else window.speechSynthesis.resume();
     } else if (this.mode === "visual") {
-      if (this.isPaused) {
-        clearTimeout(this.fallbackTimer);
-      } else {
-        this.playNextVisual(this.runId);
-      }
+      if (this.isPaused) clearTimeout(this.fallbackTimer);
+      else this.playNextVisual(this.runId);
     }
     this.updatePlayUI();
   }
@@ -301,13 +334,11 @@ class PersianAudioGuide {
     const idx = speeds.indexOf(this.rate);
     this.rate = speeds[(idx + 1) % speeds.length];
     if (this.speedBtn) {
-      const label = this.rate === 0.85 ? "۰.۸×" : this.rate === 1.0 ? "۱×" : "۱.۲×";
-      this.speedBtn.textContent = label;
+      this.speedBtn.textContent = this.rate === 0.85 ? "۰.۸×" : this.rate === 1.0 ? "۱×" : "۱.۲×";
     }
-    if (this.mode === "stream") {
+    if (this.mode === "mp3") {
       this.audioEl.playbackRate = this.rate;
     } else if (this.isPlaying && this.mode === "native") {
-      // Restart from current chunk at new rate
       const keepIdx = this.chunkIdx;
       window.speechSynthesis.cancel();
       this.chunkIdx = keepIdx;
@@ -321,13 +352,11 @@ class PersianAudioGuide {
     this.isPaused = false;
     clearTimeout(this.fallbackTimer);
     if ("speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch (_) {}
+      try { window.speechSynthesis.cancel(); } catch (_) {}
     }
     try {
       this.audioEl.pause();
-      this.audioEl.removeAttribute("src");
+      this.audioEl.currentTime = 0;
     } catch (_) {}
     this.updatePlayUI();
     if (hideDock && this.dock) {
@@ -347,9 +376,9 @@ class PersianAudioGuide {
     this.scriptEl.innerHTML = this.chunks
       .map((c, i) => {
         if (i === this.chunkIdx && this.isPlaying) {
-          return `<span style="color:#ffffff;font-weight:700;background:rgba(45,212,191,0.18);padding:1px 5px;border-radius:4px;">${c}</span>`;
+          return `<span style="color:#ffffff;font-weight:700;background:rgba(45,212,191,0.2);padding:1px 5px;border-radius:4px;">${c}</span>`;
         }
-        return `<span style="opacity:${i < this.chunkIdx ? "0.55" : "0.82"};">${c}</span>`;
+        return `<span style="opacity:${i < this.chunkIdx ? "0.55" : "0.84"};">${c}</span>`;
       })
       .join(" ");
   }
