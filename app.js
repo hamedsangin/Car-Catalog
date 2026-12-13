@@ -1,13 +1,13 @@
 /* ==========================================================================
-   MG ZS / MG ZS Hybrid+ Interactive Guide — Application Logic
+   MG ZS / MG ZS Hybrid+ Interactive Guide — Application Logic (MP3 Audio Wired)
    ========================================================================== */
 
 document.addEventListener("DOMContentLoaded", () => {
   const D = window.MG_DATA;
   if (!D) return;
 
-  const speak = (title, text) => {
-    if (window.audioGuide) window.audioGuide.speak(title, text);
+  const speak = (title, text, clipId = null) => {
+    if (window.audioGuide) window.audioGuide.speak(title, text, clipId);
   };
 
   /* ------------------------------------------------------------------------
@@ -26,7 +26,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const heroIntroBtn = document.getElementById("heroAudioIntroBtn");
   if (heroIntroBtn) {
-    heroIntroBtn.addEventListener("click", () => speak(D.introAudio.title, D.introAudio.text));
+    heroIntroBtn.addEventListener("click", () =>
+      speak(D.introAudio.title, D.introAudio.text, "intro")
+    );
+  }
+
+  const bookAudioBtn = document.getElementById("bookSummaryAudioBtn");
+  if (bookAudioBtn) {
+    bookAudioBtn.addEventListener("click", () =>
+      speak(D.introAudio.title, D.introAudio.text, "intro")
+    );
   }
 
   /* ------------------------------------------------------------------------
@@ -40,6 +49,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function renderCockpit(idx) {
     activeHotspotIdx = (idx + D.cockpitHotspots.length) % D.cockpitHotspots.length;
     const item = D.cockpitHotspots[activeHotspotIdx];
+    const clipId = `cockpit_${item.id}`;
+
+    const cockpitSec = document.getElementById("cockpit");
+    if (cockpitSec) cockpitSec.dataset.defaultClip = clipId;
 
     stageEl.querySelectorAll(".hotspot-pin").forEach((btn, i) => {
       btn.classList.toggle("active", i === activeHotspotIdx);
@@ -73,7 +86,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     document.getElementById("prevSpotBtn").addEventListener("click", () => renderCockpit(activeHotspotIdx - 1));
     document.getElementById("nextSpotBtn").addEventListener("click", () => renderCockpit(activeHotspotIdx + 1));
-    document.getElementById("cockpitSpeakBtn").addEventListener("click", () => speak(item.title, item.audio));
+    document.getElementById("cockpitSpeakBtn").addEventListener("click", () => speak(item.title, item.audio, clipId));
   }
 
   if (stageEl && chipsEl) {
@@ -104,11 +117,13 @@ document.addEventListener("DOMContentLoaded", () => {
      ------------------------------------------------------------------------ */
   const scenarioListEl = document.getElementById("hybridScenarioList");
   const hybridExplainEl = document.getElementById("hybridExplainBox");
-  let activeScenarioIdx = 0;
 
   function renderHybridScenario(idx) {
-    activeScenarioIdx = idx;
     const sc = D.hybridScenarios[idx];
+    const clipId = `hybrid_${sc.id}`;
+
+    const hybridSec = document.getElementById("hybrid");
+    if (hybridSec) hybridSec.dataset.defaultClip = clipId;
 
     scenarioListEl.querySelectorAll(".scenario-btn").forEach((b, i) => {
       b.classList.toggle("active", i === idx);
@@ -134,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
         ${sc.highlights.map((h) => `<li>${h}</li>`).join("")}
       </ul>
     `;
-    document.getElementById("hybridSpeakBtn").addEventListener("click", () => speak(sc.title, sc.audio));
+    document.getElementById("hybridSpeakBtn").addEventListener("click", () => speak(sc.title, sc.audio, clipId));
   }
 
   if (scenarioListEl) {
@@ -163,7 +178,9 @@ document.addEventListener("DOMContentLoaded", () => {
       <p style="font-size:13.8px;color:var(--ink-secondary);margin:0 0 12px;">${m.desc}</p>
       <button type="button" class="btn-audio-inline" id="dmSpeakBtn">🔊 توضیح صوتی ${m.name}</button>
     `;
-    document.getElementById("dmSpeakBtn").addEventListener("click", () => speak(`حالت رانندگی ${m.name}`, m.audio));
+    document.getElementById("dmSpeakBtn").addEventListener("click", () =>
+      speak(`حالت رانندگی ${m.name}`, m.audio, `drive_${key}`)
+    );
   }
   dmBtns.forEach((b) => b.addEventListener("click", () => renderDriveMode(b.dataset.driveMode)));
   if (dmBody) renderDriveMode("eco");
@@ -183,7 +200,9 @@ document.addEventListener("DOMContentLoaded", () => {
       <p style="font-size:13.6px;color:var(--ink-secondary);margin:0 0 12px;">${r.desc}</p>
       <button type="button" class="btn-audio-inline" id="rgSpeakBtn">🔊 توضیح صوتی سطح ${r.name}</button>
     `;
-    document.getElementById("rgSpeakBtn").addEventListener("click", () => speak(`بازیابی انرژی سطح ${r.name}`, r.audio));
+    document.getElementById("rgSpeakBtn").addEventListener("click", () =>
+      speak(`بازیابی انرژی سطح ${r.name}`, r.audio, `regen_${key}`)
+    );
   }
   rgBtns.forEach((b) => b.addEventListener("click", () => renderRegen(b.dataset.regenLevel)));
   if (rgBody) renderRegen("medium");
@@ -200,6 +219,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderWarningDetail(w) {
     activeWarnId = w.id;
+    const clipId = `warn_${w.id}`;
+    const warnSec = document.getElementById("warnings");
+    if (warnSec) warnSec.dataset.defaultClip = clipId;
+
     warnGridEl.querySelectorAll(".warn-tile").forEach((t) => {
       t.classList.toggle("active", t.dataset.warnId === w.id);
     });
@@ -223,7 +246,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </ul>
       <button type="button" class="btn-audio-inline" id="warnSpeakBtn">🔊 توضیح صوتی این چراغ به زبان ساده</button>
     `;
-    document.getElementById("warnSpeakBtn").addEventListener("click", () => speak(w.name, w.audio));
+    document.getElementById("warnSpeakBtn").addEventListener("click", () => speak(w.name, w.audio, clipId));
   }
 
   function renderWarningsGrid() {
@@ -287,7 +310,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Start/Stop Interactive Simulator
-  let powerState = "OFF"; // OFF | ACC | READY
+  let powerState = "OFF";
   const brakeCheck = document.getElementById("simBrakePedal");
   const startBtn = document.getElementById("simStartBtn");
   const startLed = document.getElementById("simStartLed");
@@ -306,13 +329,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (startBtn) {
     startBtn.addEventListener("click", () => {
       const braking = brakeCheck && brakeCheck.checked;
-      if (powerState === "READY") {
-        powerState = "OFF";
-      } else if (braking) {
-        powerState = "READY";
-      } else {
-        powerState = powerState === "OFF" ? "ACC" : "OFF";
-      }
+      if (powerState === "READY") powerState = "OFF";
+      else if (braking) powerState = "READY";
+      else powerState = powerState === "OFF" ? "ACC" : "OFF";
       updateStartSim();
     });
     updateStartSim();
@@ -344,29 +363,30 @@ document.addEventListener("DOMContentLoaded", () => {
     if (gearDescEl) {
       gearDescEl.innerHTML = `<p style="margin:0 0 10px;font-size:14px;color:var(--ink-secondary);">${gearInfo[g].text}</p>
         <button type="button" class="btn-audio-inline" id="gearSpeakBtn">🔊 توضیح صوتی دنده ${g}</button>`;
-      document.getElementById("gearSpeakBtn").addEventListener("click", () => speak(`دنده ${g}`, gearInfo[g].audio));
+      document.getElementById("gearSpeakBtn").addEventListener("click", () =>
+        speak(`دنده ${g}`, gearInfo[g].audio, `gear_${g}`)
+      );
     }
   }
   gearKeys.forEach((k) => k.addEventListener("click", () => selectGear(k.dataset.gear)));
   selectGear("P");
 
   // Auto Hold + Infotainment Audio Buttons
+  const autoHoldAudioText =
+    "سیستم اتوهلد بهترین دوست شما در ترافیک شهری است. وقتی کمربندتان بسته و درب‌ها بسته است، یک‌بار دکمه اتوهلد کنار دنده را بزنید. بعد از آن هر وقت پشت چراغ قرمز ترمز بگیرید تا ماشین کامل بایستد، چراغ سبز اتوهلد روشن می‌شود و می‌توانید پایتان را از روی ترمز بردارید. برای راه افتادن فقط آرام گاز بدهید! ولی یادتان باشد روی شیب خیلی تند بالای بیست درصد یا وقت پیاده شدن از ماشین، حتماً دنده را روی پارک بگذارید.";
+  const infotainmentAudioText =
+    "اگر روزی نمایشگر لمسی کند شد یا هنگ کرد، دکمه هوم زیر صفحه را طولانی نگه دارید تا ریست شود. برای اتصال اپل کارپلی یا اندروید اتو، گوشی را با کابل استاندارد به پورت یو‌اس‌بی انتقال داده وصل کنید. در بخش تهویه هم چون کمپرسور کولر مدل هیبرید برقی است، حتی وقتی موتور بنزینی پشت چراغ قرمز خاموش می‌شود، باد خنک کولر قطع نمی‌شود.";
+
   const autoHoldSpeakBtn = document.getElementById("autoHoldSpeakBtn");
   if (autoHoldSpeakBtn) {
     autoHoldSpeakBtn.addEventListener("click", () =>
-      speak(
-        "آموزش سیستم Auto Hold و EPB",
-        "سیستم اتوهلد بهترین دوست شما در ترافیک شهری است. وقتی کمربندتان بسته و درب‌ها بسته است، یک‌بار دکمه اتوهلد کنار دنده را بزنید. بعد از آن هر وقت پشت چراغ قرمز ترمز بگیرید تا ماشین کامل بایستد، چراغ سبز اتوهلد روشن می‌شود و می‌توانید پایتان را از روی ترمز بردارید. برای راه افتادن فقط آرام گاز بدهید! ولی یادتان باشد روی شیب خیلی تند بالای بیست درصد یا وقت پیاده شدن از ماشین، حتماً دنده را روی پارک بگذارید."
-      )
+      speak("آموزش سیستم Auto Hold و EPB", autoHoldAudioText, "guide_autohold")
     );
   }
   const infoSpeakBtn = document.getElementById("infotainmentSpeakBtn");
   if (infoSpeakBtn) {
     infoSpeakBtn.addEventListener("click", () =>
-      speak(
-        "ترفندهای نمایشگر لمسی و تهویه",
-        "اگر روزی نمایشگر لمسی کند شد یا هنگ کرد، دکمه هوم زیر صفحه را طولانی نگه دارید تا ریست شود. برای اتصال اپل کارپلی یا اندروید اُتو، گوشی را با کابل استاندارد به پورت یو‌اس‌بی انتقال داده وصل کنید. در بخش تهویه هم چون کمپرسور کولر مدل هیبرید برقی است، حتی وقتی موتور بنزینی پشت چراغ قرمز خاموش می‌شود، باد خنک کولر قطع نمی‌شود."
-      )
+      speak("ترفندهای نمایشگر لمسی و تهویه", infotainmentAudioText, "guide_infotainment")
     );
   }
 
@@ -375,6 +395,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const adasDetailEl = document.getElementById("adasDetailBox");
   function renderAdas(idx) {
     const item = D.adasSystems[idx];
+    const clipId = `adas_${item.id}`;
     adasListEl.querySelectorAll(".adas-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
     document.querySelectorAll(".radar-zone").forEach((z) => {
       z.classList.toggle("active", z.dataset.zone === item.zone);
@@ -388,7 +409,7 @@ document.addEventListener("DOMContentLoaded", () => {
       <p style="margin:0 0 12px;font-size:14px;color:var(--ink-secondary);">${item.desc}</p>
       <ul class="step-bullets">${item.rules.map((r) => `<li>${r}</li>`).join("")}</ul>
     `;
-    document.getElementById("adasSpeakBtn").addEventListener("click", () => speak(item.title, item.audio));
+    document.getElementById("adasSpeakBtn").addEventListener("click", () => speak(item.title, item.audio, clipId));
   }
   if (adasListEl) {
     D.adasSystems.forEach((a, i) => {
@@ -410,6 +431,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderEmergency(idx) {
     const emg = D.emergencies[idx];
+    const clipId = `emg_${emg.id}`;
+    const emgSec = document.getElementById("emergency");
+    if (emgSec) emgSec.dataset.defaultClip = clipId;
+
     emgMenuEl.querySelectorAll(".emg-item-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
 
     emgCardEl.innerHTML = `
@@ -433,7 +458,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </ul>
     `;
 
-    document.getElementById("emgSpeakBtn").addEventListener("click", () => speak(emg.title, emg.audio));
+    document.getElementById("emgSpeakBtn").addEventListener("click", () => speak(emg.title, emg.audio, clipId));
     emgCardEl.querySelectorAll(".check-step").forEach((li, i) => {
       const toggle = () => {
         const done = li.classList.toggle("done");
@@ -472,6 +497,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function renderSpecs(key) {
     activeSpecKey = key;
+    const specSec = document.getElementById("specs");
+    if (specSec) specSec.dataset.defaultClip = `spec_${key}`;
+
     const group = D.specsTabs[key];
     specTabsEl.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.specKey === key));
     specTableBody.innerHTML = group.rows
@@ -497,7 +525,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (specSpeakBtn) {
     specSpeakBtn.addEventListener("click", () => {
       const g = D.specsTabs[activeSpecKey];
-      speak(`خلاصه صوتی ${g.label}`, g.audio);
+      speak(`خلاصه صوتی ${g.label}`, g.audio, `spec_${activeSpecKey}`);
     });
   }
 
@@ -513,8 +541,8 @@ document.addEventListener("DOMContentLoaded", () => {
       quizContainer.innerHTML = `
         <div style="text-align:center;padding:12px 0;">
           <div style="font-size:38px;font-weight:800;color:var(--hybrid-teal);">${qScore} از ${D.quiz.length} (${pct}٪)</div>
-          <h3 style="margin:8px 0;">${pct >= 80 ? "تبریک! شما کاملاً آماده رانندگی هوشمند با MG ZS Hybrid+ هستید" : "آغاز عالی! یک‌بار دیگر بخش‌های اضطراری و هیبرید را مرور کنید"}</h3>
-          <p style="color:var(--ink-secondary);margin:0 0 18px;">می‌توانید کتابچه فارسی کامل و کارت اضطراری ۱ صفحه‌ای را همین بالا به‌صورت رایگان دانلود کنید.</p>
+          <h3 style="margin:8px 0;">${pct >= 80 ? "تبریک! شما کاملاً آماده رانندگی هوشمند با ام‌جی زد‌اس هیبرید پلاس هستید" : "آغاز عالی! یک‌بار دیگر بخش‌های اضطراری و هیبرید را مرور کنید"}</h3>
+          <p style="color:var(--ink-secondary);margin:0 0 18px;">می‌توانید کتابچه کامل ۲۰ صفحه‌ای فارسی و کارت اضطراری ۱ صفحه‌ای را همین بالا به‌صورت رایگان دانلود کنید.</p>
           <button type="button" class="btn btn-secondary" id="restartQuizBtn">تکرار آزمون</button>
         </div>
       `;
@@ -527,6 +555,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const item = D.quiz[qIdx];
+    const clipId = `quiz_${qIdx}`;
     quizContainer.innerHTML = `
       <div class="detail-meta-row">
         <span class="page-ref-badge">سوال ${qIdx + 1} از ${D.quiz.length}</span>
@@ -562,7 +591,9 @@ document.addEventListener("DOMContentLoaded", () => {
           qIdx += 1;
           renderQuiz();
         });
-        document.getElementById("quizSpeakBtn").addEventListener("click", () => speak("توضیح پاسخ آزمون", item.explain));
+        document.getElementById("quizSpeakBtn").addEventListener("click", () =>
+          speak("توضیح پاسخ آزمون", item.explain, clipId)
+        );
       });
     });
   }
@@ -608,13 +639,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function answerQuestion(query, autoSpeak = false) {
     const q = (query || "").trim().toLowerCase();
+    const indexed = D.qaKnowledge.map((item, origIdx) => ({ item, origIdx }));
     let matches = [];
     if (!q) {
-      matches = D.qaKnowledge.slice(0, 4);
+      matches = indexed.slice(0, 4);
     } else {
       const tokens = q.split(/\s+/).filter((t) => t.length > 1);
-      matches = D.qaKnowledge
-        .map((item) => {
+      matches = indexed
+        .map(({ item, origIdx }) => {
           let score = 0;
           for (const kw of item.keywords) {
             if (q.includes(kw)) score += 4;
@@ -627,11 +659,10 @@ document.addEventListener("DOMContentLoaded", () => {
             if (item.title.toLowerCase().includes(t)) score += 1.5;
             if (item.answer.toLowerCase().includes(t)) score += 1;
           }
-          return { item, score };
+          return { item, origIdx, score };
         })
         .filter((x) => x.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .map((x) => x.item);
+        .sort((a, b) => b.score - a.score);
     }
 
     if (!matches.length) {
@@ -647,13 +678,13 @@ document.addEventListener("DOMContentLoaded", () => {
     qaResultsEl.innerHTML = matches
       .slice(0, 4)
       .map(
-        (m, i) => `
+        ({ item }, i) => `
       <div class="qa-answer-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-          <span class="page-ref-badge">${m.pageRef} دفترچه</span>
+          <span class="page-ref-badge">${item.pageRef} دفترچه</span>
         </div>
-        <h4>${m.title}</h4>
-        <p>${m.answer}</p>
+        <h4>${item.title}</h4>
+        <p>${item.answer}</p>
         <button type="button" class="btn-audio-inline" data-qa-speak="${i}">🔊 شنیدن این پاسخ به زبان فارسی</button>
       </div>`
       )
@@ -661,11 +692,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
     qaResultsEl.querySelectorAll("[data-qa-speak]").forEach((btn) => {
       const m = matches[Number(btn.dataset.qaSpeak)];
-      btn.addEventListener("click", () => speak(m.title, m.answer));
+      btn.addEventListener("click", () => speak(m.item.title, m.item.answer, `qa_${m.origIdx}`));
     });
 
     if (autoSpeak && matches[0]) {
-      speak(matches[0].title, matches[0].answer);
+      speak(matches[0].item.title, matches[0].item.answer, `qa_${matches[0].origIdx}`);
     }
   }
 
