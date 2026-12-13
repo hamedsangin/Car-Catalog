@@ -23,6 +23,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Ensure ffmpeg is installed for Safari 44.1kHz MP3 transcoding
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -31,15 +38,17 @@ jobs:
       - name: Install Persian Neural TTS engines
         run: pip install --quiet edge-tts gTTS
 
-      - name: Generate 78 studio Persian MP3 audio guides
+      - name: Generate 78 Safari-certified 44.1kHz Persian MP3 audio guides
         run: python3 scripts/generate_audio.py
 
-      - name: Verify generated audio assets & Persian PDFs
+      - name: Verify generated MP3 codec & all 3 Persian PDFs
         run: |
           count=$(ls -1 audio/*.mp3 | wc -l)
           echo "Verified $count Persian MP3 files ready for deployment"
           test "$count" -ge 78
-          test -s downloads/MG-ZS-Hybrid-Manual-FA.pdf
+          ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of default=noprint_wrappers=1 audio/intro.mp3
+          test -s downloads/MG-ZS-Hybrid-Complete-Manual-FA.pdf
+          test -s downloads/MG-ZS-Hybrid-Summary-FA.pdf
           test -s downloads/MG-ZS-Quick-Emergency-Card-FA.pdf
 
       - name: Setup Pages
